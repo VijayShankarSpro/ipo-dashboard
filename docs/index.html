@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>India IPO Live Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="claude:search" content="Live-style dashboard of current and upcoming Indian mainboard IPOs showing issue price, GMP, estimated listing price, estimated gain per lot, subscription status and an Apply, Neutral or Avoid score. Card and table views.">
+<style>
+:root{--bg:#f3f5f9;--card:#fff;--tx:#10141c;--mut:#6b7585;--bd:#e2e6ee;--g:#0f9d6b;--y:#d38b0c;--r:#d93f30;--ac:#3b5bff;--sh:0 1px 2px rgba(16,20,28,.06),0 6px 20px rgba(16,20,28,.05);--hero:linear-gradient(135deg,#3b5bff,#7a3bff)}
+@media(prefers-color-scheme:dark){:root{--bg:#0a0d14;--card:#121722;--tx:#e9edf5;--mut:#8a95a8;--bd:#222a3a;--g:#2fe0a0;--y:#ffc04d;--r:#ff6f60;--ac:#7f95ff;--sh:0 1px 0 rgba(255,255,255,.03) inset,0 8px 30px rgba(0,0,0,.35);--hero:linear-gradient(135deg,#1c2a6b,#3a1d7a)}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:16px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:var(--hero);color:#fff;border-radius:16px;padding:16px 20px;box-shadow:var(--sh)}
+.top h1{margin:0;font-size:22px}.live{display:flex;align-items:center;gap:8px;font-size:12px;opacity:.95}
+.dot{width:9px;height:9px;border-radius:50%;background:#2fe0a0;animation:p 1.6s infinite}.dot.old{background:#ffc04d;animation:none}
+@keyframes p{0%{box-shadow:0 0 0 0 rgba(47,224,160,.7)}100%{box-shadow:0 0 0 10px rgba(47,224,160,0)}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0}
+.k{background:var(--card);border-radius:14px;padding:12px 14px;box-shadow:var(--sh);border:1px solid var(--bd)}
+.k span{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.04em}.k b{display:block;font-size:20px;margin-top:2px}.k small{color:var(--mut)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 14px}
+button,input{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:99px;padding:7px 14px;cursor:pointer}
+input{cursor:text;min-width:170px}button.on{background:var(--ac);color:#fff;border-color:var(--ac)}.sp{flex:1}
+.warn{background:#fff4e0;color:#7a4b00;border:1px solid #f1d199;border-radius:10px;padding:8px 12px;margin:6px 0;font-size:13px}
+@media(prefers-color-scheme:dark){.warn{background:#2b2210;color:#f0c77a;border-color:#5a4619}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;box-shadow:var(--sh);cursor:pointer;transition:transform .15s}.c:hover{transform:translateY(-2px)}
+.h{display:flex;justify-content:space-between;gap:10px}.h b{font-size:16px}.st{font-size:11px;color:var(--mut)}
+.ring{--c:var(--y);width:54px;height:54px;border-radius:50%;flex:none;display:grid;place-items:center;background:conic-gradient(var(--c) calc(var(--s)*1%),var(--bd) 0)}
+.ring i{width:42px;height:42px;border-radius:50%;background:var(--card);display:grid;place-items:center;font:700 15px system-ui;font-style:normal}
+.Apply{--c:var(--g);color:var(--g)}.Neutral{--c:var(--y);color:var(--y)}.Avoid{--c:var(--r);color:var(--r)}
+.pill{padding:2px 10px;border-radius:99px;font-weight:700;font-size:12px;border:1px solid currentColor}
+.pr{display:flex;align-items:baseline;gap:8px;margin:12px 0 8px}.pr big{font-size:24px;font-weight:700}.mut{color:var(--mut)}.pos{color:var(--g)}.neg{color:var(--r)}
+.lot{border-radius:12px;padding:10px 12px;background:color-mix(in srgb,var(--c) 11%,transparent);border:1px solid color-mix(in srgb,var(--c) 35%,transparent)}
+.lot .t{font-size:11px;color:var(--mut)}.lot .v{font-size:22px;font-weight:800}.lot .m{font-size:12px;color:var(--mut)}
+.sb{display:grid;grid-template-columns:48px 1fr 52px;gap:8px;align-items:center;font-size:12px;margin:5px 0}
+.sb div{height:7px;background:var(--bd);border-radius:4px;overflow:hidden}.sb i{display:block;height:100%;background:var(--ac);border-radius:4px;animation:gr 1s ease-out}
+@keyframes gr{from{width:0}}.sb em{font-style:normal;text-align:right}
+.det{display:none;border-top:1px dashed var(--bd);margin-top:12px;padding-top:10px;font-size:13px}.x .det{display:block}
+.det ul{margin:4px 0;padding-left:18px}.note{font-size:12px;color:var(--mut)}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--bd);border-radius:14px;box-shadow:var(--sh)}
+table{border-collapse:collapse;width:100%;min-width:1000px}th,td{padding:9px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--bd)}
+th:first-child,td:first-child{text-align:left}th{font-size:11px;color:var(--mut);text-transform:uppercase;cursor:pointer}
+tr.r{cursor:pointer}tr.r:hover{background:var(--bg)}tr.dt{display:none}tr.dt.x{display:table-row}tr.dt td{white-space:normal;text-align:left}
+footer{color:var(--mut);font-size:12px;margin:18px 0}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><div><h1>📈 India IPO Live Dashboard</h1><div style="font-size:12px;opacity:.85">GMP, subscription, estimated listing gain and verdicts</div></div>
+<div class="live"><span class="dot" id="dot"></span><span id="upd">Loading…</span></div></div>
+<div class="kpis" id="kpis"></div>
+<div id="warn"></div>
+<div class="bar"><span id="tabs"></span><input id="q" placeholder="Search IPO…"><span class="sp"></span><button id="vc" class="on">Cards</button><button id="vt">Table</button></div>
+<div id="out"></div>
+<footer>Sources: Chittorgarh, InvestorGain. Estimated lot gain = GMP × shares per lot, before brokerage and taxes. GMP is unofficial and can be wrong or manipulated, and actual listing prices can differ widely. Decision support, not investment advice. Read the RHP before applying.</footer>
+</main>
+<script>
+const EMBEDDED = null; // preview builds inline data here
+let D=null,filt="All",q="",view="cards",sort={k:"score",d:-1};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const n=(v,d=0)=>v==null?"–":Number(v).toFixed(d);
+const inr=v=>v==null?"–":"₹"+Math.round(Math.abs(v)).toLocaleString("en-IN");
+const sg=v=>v==null?"–":(v>0?"+":v<0?"−":"")+inr(v);
+const dt=v=>v?new Date(v+"T00:00").toLocaleDateString("en-IN",{day:"2-digit",month:"short"}):"–";
+const lot=r=>({inv:r.lot&&r.issue_price?r.lot*r.issue_price:null,gain:r.lot&&r.gmp!=null?r.lot*r.gmp:null});
+const val=(r,k)=>k==="score"?r.result.total:k==="verdict"?r.result.verdict:k==="lg"?lot(r).gain:k==="inv"?lot(r).inv:r[k];
+const cls=v=>v>0?"pos":v<0?"neg":"";
+function sub(l,v){return `<div class="sb"><span class="mut">${l}</span><div><i style="width:${v==null?0:Math.min(100,Math.sqrt(v)*10)}%"></i></div><em>${v==null?"–":n(v,1)+"x"}</em></div>`}
+function detail(r){const R=r.result,F=Object.entries(R.factors);
+ return `<div class="det"><b>Why this verdict</b> <span class="note">(data coverage ${R.confidence}%)</span><ul>${F.map(([k,f])=>`<li><b>${esc(k)} ${f.score??"–"}:</b> ${esc(f.note)}</li>`).join("")}</ul>
+ ${R.flags.map(x=>`<div class="warn">${esc(x)}</div>`).join("")}
+ <p class="note">Band ₹${n(r.price_low)}–${n(r.price_high)} · Size ₹${n(r.issue_size_cr)} Cr · Listing ${dt(r.listing)} · Sector ${esc(r.sector||"not set")}</p>
+ ${r.ai?`<b>AI commentary</b><p>${esc(r.ai).replace(/\n/g,"<br>")}</p>`:""}</div>`}
+function card(r){const v=r.result.verdict,L=lot(r),g=r.gmp_pct;
+ return `<div class="c ${v}"><div class="h"><div><b>${esc(r.name)}</b><div class="st">${esc(r.status)} · ${dt(r.open)} → ${dt(r.close)} · lists ${dt(r.listing)}</div></div>
+ <div style="text-align:center"><div class="ring" style="--s:${r.result.total}"><i>${r.result.total}</i></div><span class="pill ${v}">${v}</span></div></div>
+ <div class="pr"><span class="mut">₹${n(r.issue_price)} →</span><big>${r.est_listing==null?"–":"₹"+n(r.est_listing)}</big><span class="${cls(g)}"><b>${g==null?"":(g>0?"+":"")+n(g,1)+"%"}</b></span><span class="mut">GMP ${g==null?"n/a":"₹"+n(r.gmp)}</span></div>
+ <div class="lot"><div class="t">Estimated gain per lot (${n(r.lot)} shares × GMP)</div><div class="v ${cls(L.gain)}">${sg(L.gain)}</div><div class="m">Invest ${inr(L.inv)} per lot${L.gain!=null&&L.inv?` → worth ~${inr(L.inv+L.gain)} on listing`:""}</div></div>
+ <div style="margin-top:10px">${sub("QIB",r.qib)}${sub("NII",r.nii)}${sub("Retail",r.retail)}${sub("Total",r.total_sub)}</div>
+ <div class="note" style="text-align:right">Tap for details</div>${detail(r)}</div>`}
+const COLS=[["IPO","name"],["Status","status"],["Close","close"],["Issue ₹","issue_price"],["Est. listing ₹","est_listing"],["GMP %","gmp_pct"],["Lot","lot"],["Invest/lot","inv"],["Gain/lot","lg"],["QIB","qib"],["NII","nii"],["Retail","retail"],["Total","total_sub"],["Score","score"],["Verdict","verdict"]];
+function table(rows){return `<div class="wrap"><table><thead><tr>${COLS.map(([l,k])=>`<th data-k="${k}">${l}${sort.k===k?(sort.d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${rows.map((r,i)=>{const L=lot(r),v=r.result.verdict;
+ return `<tr class="r" data-i="${i}"><td><b>${esc(r.name)}</b></td><td class="mut">${esc(r.status)}</td><td>${dt(r.close)}</td><td>${n(r.issue_price)}</td><td>${n(r.est_listing)}</td><td class="${cls(r.gmp_pct)}">${r.gmp_pct==null?"–":n(r.gmp_pct,1)+"%"}</td><td>${n(r.lot)}</td><td>${inr(L.inv)}</td><td class="${cls(L.gain)}"><b>${sg(L.gain)}</b></td><td>${n(r.qib,1)}</td><td>${n(r.nii,1)}</td><td>${n(r.retail,1)}</td><td>${n(r.total_sub,1)}</td><td><b>${r.result.total}</b></td><td><span class="pill ${v}">${v}</span></td></tr><tr class="dt" id="d${i}"><td colspan="15">${detail(r)}</td></tr>`}).join("")}</tbody></table></div>`}
+function draw(){
+ const rows=D.ipos.filter(r=>(filt==="All"||r.status===filt)&&r.name.toLowerCase().includes(q))
+  .sort((a,b)=>{const x=val(a,sort.k),y=val(b,sort.k);return ((x==null)-(y==null))||(x>y?1:x<y?-1:0)*sort.d});
+ if(!rows.length){$("out").innerHTML=`<p class="mut">No IPOs match.</p>`;return}
+ $("out").innerHTML=view==="cards"?`<div class="grid">${rows.map(card).join("")}</div>`:table(rows);
+ document.querySelectorAll(".c").forEach(c=>c.onclick=()=>c.classList.toggle("x"));
+ document.querySelectorAll("tr.r").forEach(t=>t.onclick=()=>$("d"+t.dataset.i).classList.toggle("x"));
+ document.querySelectorAll("th").forEach(t=>t.onclick=()=>{const k=t.dataset.k;sort={k,d:sort.k===k?-sort.d:-1};draw()});
+ document.querySelectorAll(".det").forEach(d=>d.style.display=d.closest("tr")?"block":"");
+}
+function head(){
+ const m=D.market,act=D.ipos.filter(r=>r.status!=="Listed"),open=D.ipos.filter(r=>r.status==="Open").length;
+ const bl=[...act].filter(r=>lot(r).gain!=null).sort((a,b)=>lot(b).gain-lot(a).gain)[0];
+ const bg=[...act].filter(r=>r.gmp_pct!=null).sort((a,b)=>b.gmp_pct-a.gmp_pct)[0];
+ const k=(l,v,s="")=>`<div class="k"><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
+ $("kpis").innerHTML=k("Market mood",esc(m.label),m.nifty?`Nifty ${Math.round(m.nifty).toLocaleString("en-IN")} (${n(m.ret_1m,1)}% 1M)`:"market data n/a")+k("India VIX",m.vix?n(m.vix,1):"n/a","volatility")
+  +k("Open now",open,`${D.ipos.length} IPOs tracked`)+k("Top gain per lot",bl?`<span class="${cls(lot(bl).gain)}">${sg(lot(bl).gain)}</span>`:"–",bl?esc(bl.name):"")
+  +k("Highest GMP",bg?`<span class="${cls(bg.gmp_pct)}">${n(bg.gmp_pct,1)}%</span>`:"–",bg?esc(bg.name):"");
+ const u=new Date(D.updated);let w=D.warnings.map(x=>`<div class="warn">${esc(x)}</div>`);
+ if(Date.now()-u>36*36e5)w.push(`<div class="warn">Data is over 36 hours old. The scheduled update may have failed.</div>`);
+ $("warn").innerHTML=w.join("");
+ const st=["All",...new Set(D.ipos.map(r=>r.status))];
+ $("tabs").innerHTML=st.map(s=>`<button data-s="${esc(s)}" class="${s===filt?"on":""}">${esc(s)}</button> `).join("");
+ $("tabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{filt=b.dataset.s;head();draw()});
+}
+function tick(){if(!D)return;const m=Math.round((Date.now()-new Date(D.updated))/6e4),old=m>360;
+ $("dot").className="dot"+(old?" old":"");$("upd").textContent=(D.demo?"DEMO DATA · ":"")+"Updated "+(m<1?"just now":m<60?m+" min ago":Math.round(m/60)+" h ago")+" · refreshes automatically"}
+function load(){return(EMBEDDED?Promise.resolve(EMBEDDED):fetch("data.json?"+Date.now()).then(r=>r.json())).then(d=>{D=d;head();draw();tick()})
+ .catch(()=>{$("upd").textContent="Could not load data.json. Run build_data.py or wait for the first scheduled update."})}
+$("q").oninput=e=>{q=e.target.value.toLowerCase();draw()};
+$("vc").onclick=()=>{view="cards";$("vc").className="on";$("vt").className="";draw()};
+$("vt").onclick=()=>{view="table";$("vt").className="on";$("vc").className="";draw()};
+load();setInterval(tick,30000);if(!EMBEDDED)setInterval(load,5*60000);
+</script>
+</body>
+</html>
