@@ -31,7 +31,11 @@ def main(demo):
     ovr = pd.read_csv(OVERRIDES) if OVERRIDES.exists() else pd.DataFrame()
     if not ovr.empty:
         ovr["key"] = ovr["name"].map(norm)
-        df = df.drop(columns=[c for c in OVR if c in df.columns]).merge(ovr[["key"] + OVR].drop_duplicates("key"), on="key", how="left")
+        df = df.merge(ovr[["key"] + OVR].drop_duplicates("key"), on="key", how="left", suffixes=("", "_o"))
+        for c in OVR:
+            if c + "_o" in df:
+                df[c] = df[c + "_o"].combine_first(df[c]) if c in df else df[c + "_o"]
+                df = df.drop(columns=c + "_o")
     for c in OVR:
         if c not in df.columns:
             df[c] = None

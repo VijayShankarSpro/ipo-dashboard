@@ -8,9 +8,8 @@ CACHE_JSON = DATA / "last_scrape.json"
 OVERRIDES = BASE / "overrides.csv"
 
 # Source pages. If a site changes its URL, edit it here.
-URL_IPO_LIST = "https://www.chittorgarh.com/report/mainboard-ipo-list-in-india-bse-nse/83/"
-URL_SUBSCRIPTION = "https://www.chittorgarh.com/report/ipo-subscription-status-live-bidding-data-bse-nse/21/"
-URL_GMP = "https://www.investorgain.com/report/live-ipo-gmp/331/"
+URL_SUBSCRIPTION = "https://www.investorgain.com/report/ipo-subscription-live/333/all/"
+URL_GMP = "https://www.investorgain.com/report/ipo-gmp-live/331/"
 
 # Scoring weights (sum = 1.0)
 WEIGHTS = {

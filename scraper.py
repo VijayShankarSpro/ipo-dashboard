@@ -13,7 +13,11 @@ from difflib import get_close_matches
 import pandas as pd
 import requests
 
-from config import URL_IPO_LIST, URL_SUBSCRIPTION, URL_GMP, CACHE_JSON
+import os
+import subprocess
+import sys
+
+from config import URL_SUBSCRIPTION, URL_GMP, CACHE_JSON
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -43,8 +47,48 @@ def _flatten(df):
     return df
 
 
+_BR = None
+
+
+def _browser_ok():
+    """Playwright renders the JS-loaded tables. In CI we install Chromium on first use."""
+    global _BR
+    if _BR is None:
+        try:
+            import playwright  # noqa: F401
+            if os.getenv("CI"):
+                subprocess.run([sys.executable, "-m", "playwright", "install", "--with-deps", "chromium"], check=False)
+            _BR = True
+        except ImportError:
+            _BR = False
+    return _BR
+
+
+def _html(url):
+    if not _browser_ok():
+        return _get(url)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_context(user_agent=HEADERS["User-Agent"], locale="en-IN").new_page()
+        pg.goto(url, wait_until="domcontentloaded", timeout=60000)
+        try:
+            pg.wait_for_function("document.querySelectorAll('table tbody tr td').length>20", timeout=45000)
+        except Exception:  # noqa: BLE001
+            pass
+        pg.wait_for_timeout(1500)
+        html = pg.content()
+        b.close()
+    return html
+
+
 def _tables(url):
-    return [_flatten(t) for t in pd.read_html(io.StringIO(_get(url)))]
+    html = _html(url)
+    try:
+        return [_flatten(t) for t in pd.read_html(io.StringIO(html))]
+    except ValueError:
+        m = re.search(r"<title>(.*?)</title>", html, re.S)
+        raise RuntimeError(f"no tables in page ({len(html)} bytes, title: {(m.group(1).strip() if m else '?')[:60]})")
 
 
 def _pick(tables, must_have):
@@ -113,81 +157,64 @@ def to_date(x, today=None):
     return d
 
 
-# ---------- sources ----------
-def fetch_ipo_list():
-    t = _pick(_tables(URL_IPO_LIST), ["open", "clos"])
-    c_name = _col(t, "issuer", "company")
-    c_open, c_close = _col(t, "open"), _col(t, "clos")
-    c_list = _col(t, "listing date")
-    c_price = _col(t, "issue price")
-    c_size = _col(t, "amount", "size")
+# ---------- sources (InvestorGain, an affiliate of Chittorgarh) ----------
+_MARK = re.compile(r"\s*(BSE SME|NSE SME|SME|InvIT|IPO)\s*(CT|U|O|C|L)?\s*(Allotted)?\s*$")
+
+
+def parse_name(cell):
+    """'Atomberg Technologies IPO...GMP...(30.71%)' -> (clean name, is_sme, gmp_pct)."""
+    s = re.sub(r"\s+", " ", str(cell)).strip()
+    m = re.search(r"\(\s*(-?[\d.]+)\s*%\s*\)", s)
+    pct = float(m.group(1)) if m else None
+    cut = re.split(r"GMP|₹|\[email|@", s)[0].strip()
+    sme = bool(re.search(r"\bSME(CT|U|O|C|L)?(?=Allotted|\b)", cut))
+    prev = None
+    while prev != cut:
+        prev, cut = cut, _MARK.sub("", cut).strip()
+    return cut, sme, pct
+
+
+def fetch_live():
+    """Live GMP page: names, dates, price, lot, size, total subscription and GMP %."""
+    t = _pick(_tables(URL_GMP), ["close", "listing"])
+    c = {k: _col(t, k) for k in ("name", "price", "size", "lot", "open", "close", "listing", "sub")}
     rows = []
     for _, r in t.iterrows():
-        if pd.isna(r[c_name]):
+        raw = r[c["name"]]
+        if pd.isna(raw) or str(raw).strip().lower().startswith("name"):
             continue
-        p = nums(r[c_price]) if c_price else []
+        name, sme, pct = parse_name(raw)
+        if not name or sme:
+            continue
+        price = num(r[c["price"]]) or None
+        gmp = round(price * pct / 100, 2) if price and pct is not None else None
         rows.append({
-            "name": clean_name(r[c_name]),
-            "open": to_date(r[c_open]), "close": to_date(r[c_close]),
-            "listing": to_date(r[c_list]) if c_list else None,
-            "price_low": min(p) if p else None, "price_high": max(p) if p else None,
-            "issue_size_cr": num(r[c_size]) if c_size else None,
+            "name": name, "open": to_date(r[c["open"]]), "close": to_date(r[c["close"]]),
+            "listing": to_date(r[c["listing"]]), "price_low": price, "price_high": price,
+            "issue_size_cr": num(r[c["size"]]), "lot": num(r[c["lot"]]),
+            "gmp": gmp, "gmp_pct": pct, "est_listing": price + gmp if gmp is not None else None,
+            "total_sub": num(r[c["sub"]]),
         })
     return pd.DataFrame(rows)
 
 
 def fetch_subscription():
-    t = _pick(_tables(URL_SUBSCRIPTION), ["qib"])
-    c_name = _col(t, "company", "issuer", "name")
-    c_qib = _col(t, "qib")
-    c_nii = _col(t, "nii", "hni", avoid=("snii", "bnii", "s-nii", "b-nii")) or _col(t, "nii", "hni")
-    c_ret = _col(t, "retail")
-    c_tot = _col(t, "total")
+    """Live subscription page: QIB / NII / Retail(RII) / Total and P/E."""
+    t = _pick(_tables(URL_SUBSCRIPTION), ["qib", "total"])
+    c_name = t.columns[0]
+    c = {k: _col(t, *v) for k, v in dict(price=("price",), lot=("lot",), pe=("p/e",), qib=("qib",),
+                                          nii=("nii",), retail=("rii", "retail"), total=("total",)).items()}
     rows = []
     for _, r in t.iterrows():
-        if pd.isna(r[c_name]):
+        raw = r[c_name]
+        if pd.isna(raw):
             continue
-        rows.append({
-            "name": clean_name(r[c_name]),
-            "qib": num(r[c_qib]) if c_qib else None,
-            "nii": num(r[c_nii]) if c_nii else None,
-            "retail": num(r[c_ret]) if c_ret else None,
-            "total_sub": num(r[c_tot]) if c_tot else None,
-        })
-    return pd.DataFrame(rows)
-
-
-def fetch_gmp():
-    t = _pick(_tables(URL_GMP), ["gmp"])
-    c_name = _col(t, "ipo", "name", "company")
-    c_price = _col(t, "price", avoid=("est",))
-    c_gmp = _col(t, "gmp", avoid=("updated", "%"))
-    c_est = _col(t, "est")
-    c_lot = _col(t, "lot")
-    c_size = _col(t, "size")
-    c_open, c_close = _col(t, "open"), _col(t, "close")
-    c_list = _col(t, "listing")
-    rows = []
-    for _, r in t.iterrows():
-        if pd.isna(r[c_name]):
+        name, sme, _ = parse_name(raw)
+        if not name or sme:
             continue
-        price = num(r[c_price]) if c_price else None
-        gmp = num(r[c_gmp]) if c_gmp else None
-        est_txt = r[c_est] if c_est else None
-        est = num(est_txt)
-        pct = pct_in_parens(est_txt)
-        if est is None and price is not None and gmp is not None:
-            est = price + gmp
-        if pct is None and price and gmp is not None:
-            pct = gmp / price * 100
-        rows.append({
-            "name": clean_name(r[c_name]), "gmp_price": price, "gmp": gmp, "gmp_pct": pct,
-            "est_listing": est, "lot": num(r[c_lot]) if c_lot else None,
-            "gmp_size_cr": num(r[c_size]) if c_size else None,
-            "open": to_date(r[c_open]) if c_open else None,
-            "close": to_date(r[c_close]) if c_close else None,
-            "listing": to_date(r[c_list]) if c_list else None,
-        })
+        g = lambda k: num(r[c[k]]) if c[k] else None  # noqa: E731
+        rows.append({"name": name, "qib": g("qib"), "nii": g("nii"), "retail": g("retail"),
+                     "total_sub": g("total"), "pe": g("pe"), "price": g("price"), "lot": g("lot")})
     return pd.DataFrame(rows)
 
 
@@ -204,76 +231,55 @@ def _lookup(df, key, keys):
 def status_of(row, today=None):
     today = today or dt.date.today()
     o, c, l = row.get("open"), row.get("close"), row.get("listing")
-    if o is None and c is None:
+    ok = lambda x: x is not None and not pd.isna(x)  # noqa: E731
+    if not ok(o) and not ok(c):
         return "Unknown"
-    if o and today < o:
+    if ok(o) and today < o:
         return "Upcoming"
-    if c and today <= c:
+    if ok(c) and today <= c:
         return "Open"
-    if l and today < l:
+    if ok(l) and today < l:
         return "Closed – awaiting listing"
-    if l and today == l:
+    if ok(l) and today == l:
         return "Listing today"
     return "Listed"
 
 
 def scrape(include_listed_days=0):
-    """Returns (DataFrame, warnings). Keeps current + upcoming IPOs by default."""
+    """Returns (DataFrame, warnings). Keeps current + upcoming mainboard IPOs by default."""
     today = dt.date.today()
-    warnings = []
-    lst = gmp = sub = None
-    for label, fn in (("Chittorgarh IPO list", fetch_ipo_list),
-                      ("InvestorGain GMP", fetch_gmp),
-                      ("Chittorgarh subscription", fetch_subscription)):
-        try:
-            res = fn()
-            if label.startswith("Chittorgarh IPO"):
-                lst = res
-            elif "GMP" in label:
-                gmp = res
-            else:
-                sub = res
-        except Exception as e:  # noqa: BLE001
-            warnings.append(f"{label}: {str(e)[:160]}")
-
-    base = lst.copy() if lst is not None and not lst.empty else pd.DataFrame(columns=["name"])
-    if gmp is not None and not gmp.empty:
-        have = {norm(n) for n in base["name"]}
-        extra = gmp[[norm(n) not in have for n in gmp["name"]]]
-        base = pd.concat([base, extra[["name", "open", "close", "listing"]]], ignore_index=True)
-
-    if base.empty:
+    warnings, live, sub = [], None, None
+    try:
+        live = fetch_live()
+    except Exception as e:  # noqa: BLE001
+        warnings.append(f"InvestorGain live GMP page: {str(e)[:200]}")
+    try:
+        sub = fetch_subscription()
+    except Exception as e:  # noqa: BLE001
+        warnings.append(f"InvestorGain subscription page: {str(e)[:200]}")
+    if live is None or live.empty:
         return _from_cache(warnings)
 
-    base["key"] = base["name"].map(norm)
-    keys_g = [norm(n) for n in gmp["name"]] if gmp is not None else []
-    keys_s = [norm(n) for n in sub["name"]] if sub is not None else []
+    live["key"] = live["name"].map(norm)
+    keys_s = [norm(n) for n in sub["name"]] if sub is not None and not sub.empty else []
     out = []
-    for _, r in base.iterrows():
+    for _, r in live.iterrows():
         d = r.to_dict()
-        g = _lookup(gmp, r["key"], keys_g)
         s = _lookup(sub, r["key"], keys_s)
-        if g is not None:
-            for k in ("gmp", "gmp_pct", "est_listing", "lot"):
-                d[k] = g[k]
-            d["price_high"] = d.get("price_high") or g["gmp_price"]
-            d["issue_size_cr"] = d.get("issue_size_cr") or g["gmp_size_cr"]
-            for k in ("open", "close", "listing"):
-                d[k] = d.get(k) if d.get(k) is not None and not pd.isna(d.get(k)) else g[k]
         if s is not None:
-            for k in ("qib", "nii", "retail", "total_sub"):
+            for k in ("qib", "nii", "retail", "pe"):
                 d[k] = s[k]
+            if s["total_sub"] is not None and not pd.isna(s["total_sub"]):
+                d["total_sub"] = s["total_sub"]
+            if not d.get("lot") and s["lot"]:
+                d["lot"] = s["lot"]
         d["issue_price"] = d.get("price_high")
-        if d.get("est_listing") is None or pd.isna(d.get("est_listing")):
-            if d.get("issue_price") and d.get("gmp") is not None and not pd.isna(d.get("gmp")):
-                d["est_listing"] = d["issue_price"] + d["gmp"]
         d["status"] = status_of(d, today)
         out.append(d)
     df = pd.DataFrame(out)
     keep = df["status"].isin(["Upcoming", "Open", "Closed – awaiting listing", "Listing today", "Unknown"])
     if include_listed_days:
-        recent = df["listing"].map(lambda x: x is not None and not pd.isna(x) and 0 <= (today - x).days <= include_listed_days)
-        keep |= recent
+        keep |= df["listing"].map(lambda x: x is not None and not pd.isna(x) and 0 <= (today - x).days <= include_listed_days)
     df = df[keep].sort_values(["open"], na_position="last").reset_index(drop=True)
     _save_cache(df, warnings)
     return df, warnings
