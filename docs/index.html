@@ -41,6 +41,8 @@ input{cursor:text;min-width:170px}button.on{background:var(--ac);color:#fff;bord
 table{border-collapse:collapse;width:100%;min-width:1000px}th,td{padding:9px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--bd)}
 th:first-child,td:first-child{text-align:left}th{font-size:11px;color:var(--mut);text-transform:uppercase;cursor:pointer}
 tr.r{cursor:pointer}tr.r:hover{background:var(--bg)}tr.dt{display:none}tr.dt.x{display:table-row}tr.dt td{white-space:normal;text-align:left}
+.src{display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 10px;font-size:12px;color:var(--mut)}
+.src span{background:var(--card);border:1px solid var(--bd);border-radius:99px;padding:3px 10px}.src .ok::before,.src .bad::before{content:"● ";color:var(--g)}.src .bad::before{color:var(--r)}
 footer{color:var(--mut);font-size:12px;margin:18px 0}
 </style>
 </head>
@@ -49,6 +51,7 @@ footer{color:var(--mut);font-size:12px;margin:18px 0}
 <div class="top"><div><h1>📈 India IPO Live Dashboard</h1><div style="font-size:12px;opacity:.85">GMP, subscription, estimated listing gain and verdicts</div></div>
 <div class="live"><span class="dot" id="dot"></span><span id="upd">Loading…</span></div></div>
 <div class="kpis" id="kpis"></div>
+<div class="src" id="src"></div>
 <div id="warn"></div>
 <div class="bar"><span id="tabs"></span><input id="q" placeholder="Search IPO…"><span class="sp"></span><button id="vc" class="on">Cards</button><button id="vt">Table</button></div>
 <div id="out"></div>
@@ -56,7 +59,10 @@ footer{color:var(--mut);font-size:12px;margin:18px 0}
 </main>
 <script>
 const EMBEDDED = null; // preview builds inline data here
-let D=null,filt="All",q="",view="cards",sort={k:"score",d:-1};
+let D=null,filt="Active",q="",view="cards",sort={k:"default",d:1};
+const RANK={"Open":0,"Listing today":1,"Upcoming":2,"Closed – awaiting listing":3};
+const ACTIVE=["Open","Upcoming"];
+const dkey=r=>(r.status==="Open"?r.close:r.open)||"9999";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const n=(v,d=0)=>v==null?"–":Number(v).toFixed(d);
@@ -77,15 +83,16 @@ function card(r){const v=r.result.verdict,L=lot(r),g=r.gmp_pct;
  return `<div class="c ${v}"><div class="h"><div><b>${esc(r.name)}</b><div class="st">${esc(r.status)} · ${dt(r.open)} → ${dt(r.close)} · lists ${dt(r.listing)}</div></div>
  <div style="text-align:center"><div class="ring" style="--s:${r.result.total}"><i>${r.result.total}</i></div><span class="pill ${v}">${v}</span></div></div>
  <div class="pr"><span class="mut">₹${n(r.issue_price)} →</span><big>${r.est_listing==null?"–":"₹"+n(r.est_listing)}</big><span class="${cls(g)}"><b>${g==null?"":(g>0?"+":"")+n(g,1)+"%"}</b></span><span class="mut">GMP ${g==null?"n/a":"₹"+n(r.gmp)}</span></div>
- <div class="lot"><div class="t">Estimated gain per lot (${n(r.lot)} shares × GMP)</div><div class="v ${cls(L.gain)}">${sg(L.gain)}</div><div class="m">Invest ${inr(L.inv)} per lot${L.gain!=null&&L.inv?` → worth ~${inr(L.inv+L.gain)} on listing`:""}</div></div>
+ <div class="lot"><div class="t">Estimated total return per lot${r.lot!=null&&r.gmp!=null?` (${n(r.lot)} shares × ₹${n(r.gmp)} GMP)`:""}</div><div class="v ${cls(L.gain)}">${sg(L.gain)}</div><div class="m">Invest ${inr(L.inv)} per lot${L.gain!=null&&L.inv?` → worth ~${inr(L.inv+L.gain)} on listing`:""}</div></div>
  <div style="margin-top:10px">${sub("QIB",r.qib)}${sub("NII",r.nii)}${sub("Retail",r.retail)}${sub("Total",r.total_sub)}</div>
  <div class="note" style="text-align:right">Tap for details</div>${detail(r)}</div>`}
 const COLS=[["IPO","name"],["Status","status"],["Close","close"],["Issue ₹","issue_price"],["Est. listing ₹","est_listing"],["GMP %","gmp_pct"],["Lot","lot"],["Invest/lot","inv"],["Gain/lot","lg"],["QIB","qib"],["NII","nii"],["Retail","retail"],["Total","total_sub"],["Score","score"],["Verdict","verdict"]];
 function table(rows){return `<div class="wrap"><table><thead><tr>${COLS.map(([l,k])=>`<th data-k="${k}">${l}${sort.k===k?(sort.d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${rows.map((r,i)=>{const L=lot(r),v=r.result.verdict;
  return `<tr class="r" data-i="${i}"><td><b>${esc(r.name)}</b></td><td class="mut">${esc(r.status)}</td><td>${dt(r.close)}</td><td>${n(r.issue_price)}</td><td>${n(r.est_listing)}</td><td class="${cls(r.gmp_pct)}">${r.gmp_pct==null?"–":n(r.gmp_pct,1)+"%"}</td><td>${n(r.lot)}</td><td>${inr(L.inv)}</td><td class="${cls(L.gain)}"><b>${sg(L.gain)}</b></td><td>${n(r.qib,1)}</td><td>${n(r.nii,1)}</td><td>${n(r.retail,1)}</td><td>${n(r.total_sub,1)}</td><td><b>${r.result.total}</b></td><td><span class="pill ${v}">${v}</span></td></tr><tr class="dt" id="d${i}"><td colspan="15">${detail(r)}</td></tr>`}).join("")}</tbody></table></div>`}
 function draw(){
- const rows=D.ipos.filter(r=>(filt==="All"||r.status===filt)&&r.name.toLowerCase().includes(q))
-  .sort((a,b)=>{const x=val(a,sort.k),y=val(b,sort.k);return ((x==null)-(y==null))||(x>y?1:x<y?-1:0)*sort.d});
+ const rows=D.ipos.filter(r=>(filt==="All"||(filt==="Active"?ACTIVE.includes(r.status):r.status===filt))&&r.name.toLowerCase().includes(q))
+  .sort((a,b)=>{if(sort.k==="default"){const d=(RANK[a.status]??9)-(RANK[b.status]??9);return d||(dkey(a)>dkey(b)?1:dkey(a)<dkey(b)?-1:b.result.total-a.result.total)}
+   const x=val(a,sort.k),y=val(b,sort.k);return ((x==null)-(y==null))||(x>y?1:x<y?-1:0)*sort.d});
  if(!rows.length){$("out").innerHTML=`<p class="mut">No IPOs match.</p>`;return}
  $("out").innerHTML=view==="cards"?`<div class="grid">${rows.map(card).join("")}</div>`:table(rows);
  document.querySelectorAll(".c").forEach(c=>c.onclick=()=>c.classList.toggle("x"));
@@ -101,11 +108,12 @@ function head(){
  $("kpis").innerHTML=k("Market mood",esc(m.label),m.nifty?`Nifty ${Math.round(m.nifty).toLocaleString("en-IN")} (${n(m.ret_1m,1)}% 1M)`:"market data n/a")+k("India VIX",m.vix?n(m.vix,1):"n/a","volatility")
   +k("Open now",open,`${D.ipos.length} IPOs tracked`)+k("Top gain per lot",bl?`<span class="${cls(lot(bl).gain)}">${sg(lot(bl).gain)}</span>`:"–",bl?esc(bl.name):"")
   +k("Highest GMP",bg?`<span class="${cls(bg.gmp_pct)}">${n(bg.gmp_pct,1)}%</span>`:"–",bg?esc(bg.name):"");
+ $("src").innerHTML=(D.sources||[]).map(x=>`<span class="${x.ok?"ok":"bad"}" title="${esc(x.error)}">${esc(x.label.replace(" page",""))}: ${x.ok?x.rows+" rows"+(x.matched!=null?`, ${x.matched} with GMP`:""):"failed"}</span>`).join("");
  const u=new Date(D.updated);let w=D.warnings.map(x=>`<div class="warn">${esc(x)}</div>`);
  if(Date.now()-u>36*36e5)w.push(`<div class="warn">Data is over 36 hours old. The scheduled update may have failed.</div>`);
  $("warn").innerHTML=w.join("");
- const st=["All",...new Set(D.ipos.map(r=>r.status))];
- $("tabs").innerHTML=st.map(s=>`<button data-s="${esc(s)}" class="${s===filt?"on":""}">${esc(s)}</button> `).join("");
+ const have=new Set(D.ipos.map(r=>r.status));const st=["Active",...["Open","Upcoming","Listing today","Closed – awaiting listing"].filter(s=>have.has(s)),"All"];
+ $("tabs").innerHTML=st.map(s=>`<button data-s="${esc(s)}" class="${s===filt?"on":""}">${esc(s==="Active"?"Open & Upcoming":s)}</button> `).join("");
  $("tabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{filt=b.dataset.s;head();draw()});
 }
 function tick(){if(!D)return;const m=Math.round((Date.now()-new Date(D.updated))/6e4),old=m>360;

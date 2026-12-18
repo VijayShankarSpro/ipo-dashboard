@@ -3,7 +3,7 @@ import json, sys, datetime as dt
 from pathlib import Path
 import pandas as pd
 import scoring, market as mk
-from scraper import scrape, norm, status_of
+from scraper import scrape, norm, status_of, LAST_STATUS
 from demo import demo_data
 from config import OVERRIDES
 
@@ -25,7 +25,7 @@ def main(demo):
     if demo:
         df = demo_data(); df["status"] = df.apply(lambda r: status_of(r.to_dict()), axis=1)
     else:
-        df, warnings = scrape(include_listed_days=3)
+        df, warnings = scrape(include_listed_days=0)
     hist = json.loads(HIST.read_text()) if HIST.exists() and not demo else {}
     now = dt.datetime.utcnow()
     ovr = pd.read_csv(OVERRIDES) if OVERRIDES.exists() else pd.DataFrame()
@@ -62,7 +62,7 @@ def main(demo):
             warnings.append(f"AI commentary skipped: {str(e)[:80]}")
         HIST.write_text(json.dumps(hist))
     rows.sort(key=lambda x: -x["result"]["total"])
-    out = {"updated": now.isoformat(timespec="minutes") + "Z", "market": mkt, "warnings": warnings, "ipos": rows, "demo": demo}
+    out = {"updated": now.isoformat(timespec="minutes") + "Z", "market": mkt, "warnings": warnings, "sources": [] if demo else list(LAST_STATUS), "ipos": rows, "demo": demo}
     (DOCS / "data.json").write_text(json.dumps(out, default=str))
     print(f"wrote {len(rows)} IPOs; warnings: {warnings}")
 

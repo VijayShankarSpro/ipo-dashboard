@@ -82,7 +82,14 @@ def _html(url):
     return html
 
 
-def _tables(url):
+def _tables(url, http_first=False):
+    if http_first:
+        try:
+            ts = [_flatten(t) for t in pd.read_html(io.StringIO(_get(url, retries=2)))]
+            if ts:
+                return ts
+        except Exception:  # noqa: BLE001
+            pass
     html = _html(url)
     try:
         return [_flatten(t) for t in pd.read_html(io.StringIO(html))]
@@ -218,8 +225,16 @@ def fetch_subscription():
     return pd.DataFrame(rows)
 
 
-def _text(url):
+def _text(url, http_first=False):
     """Rendered page text (for card-style pages that have no <table>)."""
+    if http_first:
+        try:
+            from bs4 import BeautifulSoup
+            t = BeautifulSoup(_get(url, retries=2), "lxml").get_text("\n")
+            if "QIB" in t and "MAINBOARD" in t:
+                return t
+        except Exception:  # noqa: BLE001
+            pass
     if _browser_ok():
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
@@ -239,14 +254,14 @@ def _text(url):
 
 def fetch_im_gmp():
     """ipomarket.in GMP table(s): first table = mainboard (tbl 0), next = SME."""
-    frames = [t for t in _tables(URL_IM_GMP)
+    frames = [t for t in _tables(URL_IM_GMP, http_first=True)
               if all(k in " ".join(t.columns).lower() for k in ("company", "gmp", "status"))]
     if not frames:
         raise ValueError("no GMP table found")
     rows = []
     for k, t in enumerate(frames):
         c = dict(name=_col(t, "company"), band=_col(t, "price"), open=_col(t, "open"), close=_col(t, "close"),
-                 gmp=_col(t, "gmp", avoid=("%",)), pct=_col(t, "%"), est=_col(t, "est"))
+                 gmp=_col(t, "gmp", avoid=("%",)), pct=_col(t, "%"), est=_col(t, "est"), status=_col(t, "status"))
         for _, r in t.iterrows():
             if pd.isna(r[c["name"]]):
                 continue
@@ -254,13 +269,14 @@ def fetch_im_gmp():
             rows.append({"name": clean_name(r[c["name"]]), "tbl": k,
                          "open": to_date(r[c["open"]]), "close": to_date(r[c["close"]]),
                          "price_low": min(band) if band else None, "price_high": max(band) if band else None,
-                         "gmp": num(r[c["gmp"]]), "gmp_pct": num(r[c["pct"]]), "est_listing": num(r[c["est"]])})
+                         "gmp": num(r[c["gmp"]]), "gmp_pct": num(r[c["pct"]]), "est_listing": num(r[c["est"]]),
+                         "status_im": str(r[c["status"]]).strip().upper() if c["status"] else None})
     return pd.DataFrame(rows)
 
 
 def fetch_im_sub():
     """ipomarket.in subscription cards -> QIB / NII (approx from sNII+bNII) / Retail / Total, lot."""
-    text = _text(URL_IM_SUB)
+    text = _text(URL_IM_SUB, http_first=True)
     ms = list(re.finditer(r"(MAINBOARD|SME)\s*(.{2,70}?)\s*(OPEN|UPCOMING|CLOSED)\b", text, re.S))
     rows = []
     for i, m in enumerate(ms):
@@ -307,6 +323,9 @@ def status_of(row, today=None):
     return "Listed"
 
 
+LAST_STATUS = []
+
+
 def _avg(*v):
     v = [x for x in v if x is not None and not pd.isna(x)]
     return sum(v) / len(v) if v else None
@@ -316,15 +335,18 @@ def scrape(include_listed_days=0):
     """Returns (DataFrame, warnings). Merges InvestorGain and ipomarket.in; mainboard only."""
     today = dt.date.today()
     warnings, got = [], {}
+    LAST_STATUS.clear()
     for k, label, fn in (("live", "InvestorGain live GMP page", fetch_live),
                          ("sub", "InvestorGain subscription page", fetch_subscription),
                          ("im", "ipomarket.in GMP page", fetch_im_gmp),
                          ("ims", "ipomarket.in subscription page", fetch_im_sub)):
         try:
             got[k] = fn()
+            LAST_STATUS.append({"key": k, "label": label, "ok": True, "rows": int(len(got[k])), "error": ""})
         except Exception as e:  # noqa: BLE001
             got[k] = None
             warnings.append(f"{label}: {str(e)[:200]}")
+            LAST_STATUS.append({"key": k, "label": label, "ok": False, "rows": 0, "error": str(e)[:200]})
     live, sub, im, ims = got["live"], got["sub"], got["im"], got["ims"]
     from_live = live is not None and not live.empty
     if from_live:
@@ -374,6 +396,9 @@ def scrape(include_listed_days=0):
         else:
             d["est_listing"] = None
         d["status"] = status_of(d, today)
+        if m_ is not None:
+            d["status"] = {"OPEN": "Open", "UPCOMING": "Upcoming", "CLOSED": "Closed – awaiting listing"}.get(
+                str(m_["status_im"]).upper(), d["status"])
         out.append(d)
     df = pd.DataFrame(out)
     for col in ("qib", "nii", "retail", "total_sub", "lot", "pe", "listing", "gmp", "gmp_pct"):
@@ -383,6 +408,10 @@ def scrape(include_listed_days=0):
     if include_listed_days:
         keep |= df["listing"].map(lambda x: ok(x) and 0 <= (today - x).days <= include_listed_days)
     df = df[keep].sort_values(["open"], na_position="last").reset_index(drop=True)
+    for st in LAST_STATUS:
+        col = {"live": "gmp_ig_pct", "im": "gmp_im_pct"}.get(st["key"])
+        if col and st["ok"] and col in df:
+            st["matched"] = int(df[col].notna().sum())
     _save_cache(df, warnings)
     return df, warnings
 
