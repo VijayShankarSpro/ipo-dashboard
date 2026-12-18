@@ -17,7 +17,7 @@ import os
 import subprocess
 import sys
 
-from config import URL_SUBSCRIPTION, URL_GMP, CACHE_JSON
+from config import URL_SUBSCRIPTION, URL_GMP, URL_IM_GMP, URL_IM_SUB, CACHE_JSON
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -218,6 +218,66 @@ def fetch_subscription():
     return pd.DataFrame(rows)
 
 
+def _text(url):
+    """Rendered page text (for card-style pages that have no <table>)."""
+    if _browser_ok():
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            pg = b.new_context(user_agent=HEADERS["User-Agent"], locale="en-IN").new_page()
+            pg.goto(url, wait_until="domcontentloaded", timeout=60000)
+            try:
+                pg.wait_for_function("document.body.innerText.includes('QIB')", timeout=30000)
+            except Exception:  # noqa: BLE001
+                pass
+            t = pg.inner_text("body")
+            b.close()
+            return t
+    from bs4 import BeautifulSoup
+    return BeautifulSoup(_get(url), "lxml").get_text("\n")
+
+
+def fetch_im_gmp():
+    """ipomarket.in GMP table(s): first table = mainboard (tbl 0), next = SME."""
+    frames = [t for t in _tables(URL_IM_GMP)
+              if all(k in " ".join(t.columns).lower() for k in ("company", "gmp", "status"))]
+    if not frames:
+        raise ValueError("no GMP table found")
+    rows = []
+    for k, t in enumerate(frames):
+        c = dict(name=_col(t, "company"), band=_col(t, "price"), open=_col(t, "open"), close=_col(t, "close"),
+                 gmp=_col(t, "gmp", avoid=("%",)), pct=_col(t, "%"), est=_col(t, "est"))
+        for _, r in t.iterrows():
+            if pd.isna(r[c["name"]]):
+                continue
+            band = nums(r[c["band"]]) if c["band"] else []
+            rows.append({"name": clean_name(r[c["name"]]), "tbl": k,
+                         "open": to_date(r[c["open"]]), "close": to_date(r[c["close"]]),
+                         "price_low": min(band) if band else None, "price_high": max(band) if band else None,
+                         "gmp": num(r[c["gmp"]]), "gmp_pct": num(r[c["pct"]]), "est_listing": num(r[c["est"]])})
+    return pd.DataFrame(rows)
+
+
+def fetch_im_sub():
+    """ipomarket.in subscription cards -> QIB / NII (approx from sNII+bNII) / Retail / Total, lot."""
+    text = _text(URL_IM_SUB)
+    ms = list(re.finditer(r"(MAINBOARD|SME)\s*(.{2,70}?)\s*(OPEN|UPCOMING|CLOSED)\b", text, re.S))
+    rows = []
+    for i, m in enumerate(ms):
+        if m.group(1) == "SME":
+            continue
+        chunk = text[m.end(): ms[i + 1].start() if i + 1 < len(ms) else len(text)]
+        grab = lambda pat: (lambda x: float(x.group(1)) if x else None)(re.search(pat, chunk))  # noqa: E731
+        b, sn = grab(r"bNII[^)]*\)\s*([\d.]+)x"), grab(r"sNII[^)]*\)\s*([\d.]+)x")
+        nii = (sn + 2 * b) / 3 if b is not None and sn is not None else (b if b is not None else sn)
+        rows.append({"name": clean_name(re.sub(r"\s+", " ", m.group(2))), "qib": grab(r"QIB\s*([\d.]+)x"),
+                     "nii": nii, "retail": grab(r"Retail\s*([\d.]+)x"), "total_sub": grab(r"Total\s*([\d.]+)x"),
+                     "lot": grab(r"Lot\s*(\d[\d,]*)")})
+    if not rows:
+        raise ValueError("no subscription cards found")
+    return pd.DataFrame(rows)
+
+
 # ---------- merge ----------
 def _lookup(df, key, keys):
     if df is None or df.empty:
@@ -242,44 +302,86 @@ def status_of(row, today=None):
         return "Closed – awaiting listing"
     if ok(l) and today == l:
         return "Listing today"
+    if ok(c) and not ok(l):
+        return "Closed – awaiting listing" if (today - c).days <= 7 else "Listed"
     return "Listed"
 
 
+def _avg(*v):
+    v = [x for x in v if x is not None and not pd.isna(x)]
+    return sum(v) / len(v) if v else None
+
+
 def scrape(include_listed_days=0):
-    """Returns (DataFrame, warnings). Keeps current + upcoming mainboard IPOs by default."""
+    """Returns (DataFrame, warnings). Merges InvestorGain and ipomarket.in; mainboard only."""
     today = dt.date.today()
-    warnings, live, sub = [], None, None
-    try:
-        live = fetch_live()
-    except Exception as e:  # noqa: BLE001
-        warnings.append(f"InvestorGain live GMP page: {str(e)[:200]}")
-    try:
-        sub = fetch_subscription()
-    except Exception as e:  # noqa: BLE001
-        warnings.append(f"InvestorGain subscription page: {str(e)[:200]}")
-    if live is None or live.empty:
+    warnings, got = [], {}
+    for k, label, fn in (("live", "InvestorGain live GMP page", fetch_live),
+                         ("sub", "InvestorGain subscription page", fetch_subscription),
+                         ("im", "ipomarket.in GMP page", fetch_im_gmp),
+                         ("ims", "ipomarket.in subscription page", fetch_im_sub)):
+        try:
+            got[k] = fn()
+        except Exception as e:  # noqa: BLE001
+            got[k] = None
+            warnings.append(f"{label}: {str(e)[:200]}")
+    live, sub, im, ims = got["live"], got["sub"], got["im"], got["ims"]
+    from_live = live is not None and not live.empty
+    if from_live:
+        base = live.copy()
+    elif im is not None and not im.empty:
+        base = im[im["tbl"] == 0].drop(columns=["tbl"]).copy()
+        base["listing"] = None
+        warnings.append("Using ipomarket.in as the base list because InvestorGain was unavailable.")
+    else:
         return _from_cache(warnings)
 
-    live["key"] = live["name"].map(norm)
-    keys_s = [norm(n) for n in sub["name"]] if sub is not None and not sub.empty else []
+    base["key"] = base["name"].map(norm)
+    pools = {k: ([norm(n) for n in v["name"]] if v is not None and not v.empty else []) for k, v in
+             (("sub", sub), ("im", im), ("ims", ims))}
+    ok = lambda x: x is not None and not pd.isna(x)  # noqa: E731
     out = []
-    for _, r in live.iterrows():
+    for _, r in base.iterrows():
         d = r.to_dict()
-        s = _lookup(sub, r["key"], keys_s)
-        if s is not None:
+        s_, m_, ms_ = (_lookup(sub, r["key"], pools["sub"]), _lookup(im, r["key"], pools["im"]),
+                       _lookup(ims, r["key"], pools["ims"]))
+        ig_gmp, ig_pct = (d.get("gmp"), d.get("gmp_pct")) if from_live else (None, None)
+        im_gmp, im_pct = (m_["gmp"], m_["gmp_pct"]) if m_ is not None else (None, None)
+        d.update(gmp_ig=ig_gmp, gmp_ig_pct=ig_pct, gmp_im=im_gmp, gmp_im_pct=im_pct,
+                 gmp=_avg(ig_gmp, im_gmp), gmp_pct=_avg(ig_pct, im_pct),
+                 gmp_gap=abs(ig_pct - im_pct) if ok(ig_pct) and ok(im_pct) else None)
+        if m_ is not None:
+            for k in ("price_low", "price_high"):
+                if not ok(d.get(k)):
+                    d[k] = m_[k]
+            for k in ("open", "close"):
+                if not ok(d.get(k)):
+                    d[k] = m_[k]
+        if s_ is not None:
             for k in ("qib", "nii", "retail", "pe"):
-                d[k] = s[k]
-            if s["total_sub"] is not None and not pd.isna(s["total_sub"]):
-                d["total_sub"] = s["total_sub"]
-            if not d.get("lot") and s["lot"]:
-                d["lot"] = s["lot"]
+                d[k] = s_[k]
+            if ok(s_["total_sub"]):
+                d["total_sub"] = s_["total_sub"]
+            if not ok(d.get("lot")) and ok(s_["lot"]):
+                d["lot"] = s_["lot"]
+        if ms_ is not None:                       # fill gaps from ipomarket.in subscription cards
+            for k in ("qib", "nii", "retail", "total_sub", "lot"):
+                if not ok(d.get(k)) and ok(ms_[k]):
+                    d[k] = ms_[k]
         d["issue_price"] = d.get("price_high")
+        if ok(d.get("issue_price")) and ok(d.get("gmp")):
+            d["est_listing"] = d["issue_price"] + d["gmp"]
+        else:
+            d["est_listing"] = None
         d["status"] = status_of(d, today)
         out.append(d)
     df = pd.DataFrame(out)
+    for col in ("qib", "nii", "retail", "total_sub", "lot", "pe", "listing", "gmp", "gmp_pct"):
+        if col not in df:
+            df[col] = None
     keep = df["status"].isin(["Upcoming", "Open", "Closed – awaiting listing", "Listing today", "Unknown"])
     if include_listed_days:
-        keep |= df["listing"].map(lambda x: x is not None and not pd.isna(x) and 0 <= (today - x).days <= include_listed_days)
+        keep |= df["listing"].map(lambda x: ok(x) and 0 <= (today - x).days <= include_listed_days)
     df = df[keep].sort_values(["open"], na_position="last").reset_index(drop=True)
     _save_cache(df, warnings)
     return df, warnings

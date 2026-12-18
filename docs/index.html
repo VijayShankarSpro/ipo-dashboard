@@ -52,7 +52,7 @@ footer{color:var(--mut);font-size:12px;margin:18px 0}
 <div id="warn"></div>
 <div class="bar"><span id="tabs"></span><input id="q" placeholder="Search IPO…"><span class="sp"></span><button id="vc" class="on">Cards</button><button id="vt">Table</button></div>
 <div id="out"></div>
-<footer>Source: InvestorGain (an affiliate of Chittorgarh). Estimated lot gain = GMP × shares per lot, before brokerage and taxes. GMP is unofficial and can be wrong or manipulated, and actual listing prices can differ widely. Decision support, not investment advice. Read the RHP before applying.</footer>
+<footer>Sources: InvestorGain (affiliate of Chittorgarh) and ipomarket.in; GMP shown is the average of both. Per ipomarket.in, SEBI’s 23 Nov 2026 advisory cautions against treating GMP as an indicator of listing price or returns. Estimated lot gain = GMP × shares per lot, before brokerage and taxes. GMP is unofficial and can be wrong or manipulated, and actual listing prices can differ widely. Decision support, not investment advice. Read the RHP before applying.</footer>
 </main>
 <script>
 const EMBEDDED = null; // preview builds inline data here
@@ -70,6 +70,7 @@ function sub(l,v){return `<div class="sb"><span class="mut">${l}</span><div><i s
 function detail(r){const R=r.result,F=Object.entries(R.factors);
  return `<div class="det"><b>Why this verdict</b> <span class="note">(data coverage ${R.confidence}%)</span><ul>${F.map(([k,f])=>`<li><b>${esc(k)} ${f.score??"–"}:</b> ${esc(f.note)}</li>`).join("")}</ul>
  ${R.flags.map(x=>`<div class="warn">${esc(x)}</div>`).join("")}
+ ${r.gmp_ig_pct!=null||r.gmp_im_pct!=null?`<p class="note">GMP by source: InvestorGain ${r.gmp_ig_pct==null?"–":n(r.gmp_ig_pct,1)+"%"} · IPO Market ${r.gmp_im_pct==null?"–":n(r.gmp_im_pct,1)+"%"} (card shows the average)</p>`:""}
  <p class="note">Band ₹${n(r.price_low)}–${n(r.price_high)} · Size ₹${n(r.issue_size_cr)} Cr · Listing ${dt(r.listing)} · Sector ${esc(r.sector||"not set")}</p>
  ${r.ai?`<b>AI commentary</b><p>${esc(r.ai).replace(/\n/g,"<br>")}</p>`:""}</div>`}
 function card(r){const v=r.result.verdict,L=lot(r),g=r.gmp_pct;

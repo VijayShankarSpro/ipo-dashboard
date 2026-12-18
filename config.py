@@ -9,6 +9,8 @@ OVERRIDES = BASE / "overrides.csv"
 
 # Source pages. If a site changes its URL, edit it here.
 URL_SUBSCRIPTION = "https://www.investorgain.com/report/ipo-subscription-live/333/all/"
+URL_IM_GMP = "https://www.ipomarket.in/gmp"
+URL_IM_SUB = "https://www.ipomarket.in/subscription"
 URL_GMP = "https://www.investorgain.com/report/ipo-gmp-live/331/"
 
 # Scoring weights (sum = 1.0)
