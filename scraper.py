@@ -261,7 +261,7 @@ def fetch_im_gmp():
     rows = []
     for k, t in enumerate(frames):
         c = dict(name=_col(t, "company"), band=_col(t, "price"), open=_col(t, "open"), close=_col(t, "close"),
-                 gmp=_col(t, "gmp", avoid=("%",)), pct=_col(t, "%"), est=_col(t, "est"), status=_col(t, "status"))
+                 gmp=_col(t, "gmp", avoid=("%",)), pct=_col(t, "%"), est=_col(t, "est"), status=_col(t, "status"), upd=_col(t, "updated"))
         for _, r in t.iterrows():
             if pd.isna(r[c["name"]]):
                 continue
@@ -270,7 +270,8 @@ def fetch_im_gmp():
                          "open": to_date(r[c["open"]]), "close": to_date(r[c["close"]]),
                          "price_low": min(band) if band else None, "price_high": max(band) if band else None,
                          "gmp": num(r[c["gmp"]]), "gmp_pct": num(r[c["pct"]]), "est_listing": num(r[c["est"]]),
-                         "status_im": str(r[c["status"]]).strip().upper() if c["status"] else None})
+                         "status_im": str(r[c["status"]]).strip().upper() if c["status"] else None,
+                         "gmp_updated": (lambda u: None if u in ("", "—", "-", "nan") else u)(str(r[c["upd"]]).strip()) if c["upd"] else None})
     return pd.DataFrame(rows)
 
 
@@ -370,7 +371,8 @@ def scrape(include_listed_days=0):
         ig_gmp, ig_pct = (d.get("gmp"), d.get("gmp_pct")) if from_live else (None, None)
         im_gmp, im_pct = (m_["gmp"], m_["gmp_pct"]) if m_ is not None else (None, None)
         d.update(gmp_ig=ig_gmp, gmp_ig_pct=ig_pct, gmp_im=im_gmp, gmp_im_pct=im_pct,
-                 gmp=_avg(ig_gmp, im_gmp), gmp_pct=_avg(ig_pct, im_pct),
+                 gmp=im_gmp if ok(im_gmp) else ig_gmp, gmp_pct=im_pct if ok(im_pct) else ig_pct,
+                 gmp_updated=m_["gmp_updated"] if m_ is not None else None,
                  gmp_gap=abs(ig_pct - im_pct) if ok(ig_pct) and ok(im_pct) else None)
         if m_ is not None:
             for k in ("price_low", "price_high"):

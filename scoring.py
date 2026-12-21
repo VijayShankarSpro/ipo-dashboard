@@ -28,7 +28,7 @@ def score_gmp(row, trend):
     s = _band(pct, [(0, 5), (5, 30), (10, 50), (20, 68), (35, 85), (INF, 95)])
     note = f"GMP ₹{row.get('gmp'):.0f} ({pct:+.1f}%)."
     if _ok(row.get("gmp_ig_pct")) and _ok(row.get("gmp_im_pct")):
-        note += f" Average of 2 sources (InvestorGain {row['gmp_ig_pct']:+.1f}%, IPO Market {row['gmp_im_pct']:+.1f}%)."
+        note += f" IPO Market {row['gmp_im_pct']:+.1f}% vs InvestorGain {row['gmp_ig_pct']:+.1f}%."
     if trend is not None:
         if trend > 2:
             s += 8; note += f" Rising ({trend:+.1f} pts in 48h)."

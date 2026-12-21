@@ -55,7 +55,7 @@ footer{color:var(--mut);font-size:12px;margin:18px 0}
 <div id="warn"></div>
 <div class="bar"><span id="tabs"></span><input id="q" placeholder="Search IPO…"><span class="sp"></span><button id="vc" class="on">Cards</button><button id="vt">Table</button></div>
 <div id="out"></div>
-<footer>Sources: InvestorGain (affiliate of Chittorgarh) and ipomarket.in; GMP shown is the average of both. Per ipomarket.in, SEBI’s 23 Nov 2026 advisory cautions against treating GMP as an indicator of listing price or returns. Estimated lot gain = GMP × shares per lot, before brokerage and taxes. GMP is unofficial and can be wrong or manipulated, and actual listing prices can differ widely. Decision support, not investment advice. Read the RHP before applying.</footer>
+<footer>Sources: InvestorGain (affiliate of Chittorgarh) and ipomarket.in; GMP shown is ipomarket.in’s figure (InvestorGain only if ipomarket has none). Per ipomarket.in, SEBI’s 23 Nov 2026 advisory cautions against treating GMP as an indicator of listing price or returns. Estimated lot gain = GMP × shares per lot, before brokerage and taxes. GMP is unofficial and can be wrong or manipulated, and actual listing prices can differ widely. Decision support, not investment advice. Read the RHP before applying.</footer>
 </main>
 <script>
 const EMBEDDED = null; // preview builds inline data here
@@ -76,7 +76,7 @@ function sub(l,v){return `<div class="sb"><span class="mut">${l}</span><div><i s
 function detail(r){const R=r.result,F=Object.entries(R.factors);
  return `<div class="det"><b>Why this verdict</b> <span class="note">(data coverage ${R.confidence}%)</span><ul>${F.map(([k,f])=>`<li><b>${esc(k)} ${f.score??"–"}:</b> ${esc(f.note)}</li>`).join("")}</ul>
  ${R.flags.map(x=>`<div class="warn">${esc(x)}</div>`).join("")}
- ${r.gmp_ig_pct!=null||r.gmp_im_pct!=null?`<p class="note">GMP by source: InvestorGain ${r.gmp_ig_pct==null?"–":n(r.gmp_ig_pct,1)+"%"} · IPO Market ${r.gmp_im_pct==null?"–":n(r.gmp_im_pct,1)+"%"} (card shows the average)</p>`:""}
+ ${r.gmp_ig_pct!=null||r.gmp_im_pct!=null?`<p class="note">GMP by source: InvestorGain ${r.gmp_ig_pct==null?"–":n(r.gmp_ig_pct,1)+"%"} · IPO Market ${r.gmp_im_pct==null?"–":n(r.gmp_im_pct,1)+"%"} (card shows IPO Market’s figure when available)</p>`:""}
  <p class="note">Band ₹${n(r.price_low)}–${n(r.price_high)} · Size ₹${n(r.issue_size_cr)} Cr · Listing ${dt(r.listing)} · Sector ${esc(r.sector||"not set")}</p>
  ${r.ai?`<b>AI commentary</b><p>${esc(r.ai).replace(/\n/g,"<br>")}</p>`:""}</div>`}
 function card(r){const v=r.result.verdict,L=lot(r),g=r.gmp_pct;
@@ -85,7 +85,7 @@ function card(r){const v=r.result.verdict,L=lot(r),g=r.gmp_pct;
  <div class="pr"><span class="mut">₹${n(r.issue_price)} →</span><big>${r.est_listing==null?"–":"₹"+n(r.est_listing)}</big><span class="${cls(g)}"><b>${g==null?"":(g>0?"+":"")+n(g,1)+"%"}</b></span><span class="mut">GMP ${g==null?"n/a":"₹"+n(r.gmp)}</span></div>
  <div class="lot"><div class="t">Estimated total return per lot${r.lot!=null&&r.gmp!=null?` (${n(r.lot)} shares × ₹${n(r.gmp)} GMP)`:""}</div><div class="v ${cls(L.gain)}">${sg(L.gain)}</div><div class="m">Invest ${inr(L.inv)} per lot${L.gain!=null&&L.inv?` → worth ~${inr(L.inv+L.gain)} on listing`:""}</div></div>
  <div style="margin-top:10px">${sub("QIB",r.qib)}${sub("NII",r.nii)}${sub("Retail",r.retail)}${sub("Total",r.total_sub)}</div>
- <div class="note" style="text-align:right">Tap for details</div>${detail(r)}</div>`}
+ <div class="note" style="display:flex;justify-content:space-between"><span>${r.gmp_updated?"GMP as of "+esc(r.gmp_updated):""}</span><span>Tap for details</span></div>${detail(r)}</div>`}
 const COLS=[["IPO","name"],["Status","status"],["Close","close"],["Issue ₹","issue_price"],["Est. listing ₹","est_listing"],["GMP %","gmp_pct"],["Lot","lot"],["Invest/lot","inv"],["Gain/lot","lg"],["QIB","qib"],["NII","nii"],["Retail","retail"],["Total","total_sub"],["Score","score"],["Verdict","verdict"]];
 function table(rows){return `<div class="wrap"><table><thead><tr>${COLS.map(([l,k])=>`<th data-k="${k}">${l}${sort.k===k?(sort.d>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>${rows.map((r,i)=>{const L=lot(r),v=r.result.verdict;
  return `<tr class="r" data-i="${i}"><td><b>${esc(r.name)}</b></td><td class="mut">${esc(r.status)}</td><td>${dt(r.close)}</td><td>${n(r.issue_price)}</td><td>${n(r.est_listing)}</td><td class="${cls(r.gmp_pct)}">${r.gmp_pct==null?"–":n(r.gmp_pct,1)+"%"}</td><td>${n(r.lot)}</td><td>${inr(L.inv)}</td><td class="${cls(L.gain)}"><b>${sg(L.gain)}</b></td><td>${n(r.qib,1)}</td><td>${n(r.nii,1)}</td><td>${n(r.retail,1)}</td><td>${n(r.total_sub,1)}</td><td><b>${r.result.total}</b></td><td><span class="pill ${v}">${v}</span></td></tr><tr class="dt" id="d${i}"><td colspan="15">${detail(r)}</td></tr>`}).join("")}</tbody></table></div>`}
